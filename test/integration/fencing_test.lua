@@ -660,3 +660,36 @@ end)
 add_synchro('test_fenced_leader_hands_over_synchro_queue', function(g)
     test_isolated_leader_hands_over_synchro_queue(g, true)
 end)
+
+add_synchro('test_fencing_timeout_vs_synchro_timeout', function(g)
+    local logfile = fio.pathjoin(g.datadir, 'B1.log')
+    local function check(synchro_timeout, pause, timeout, expected)
+        B1:eval('box.cfg{replication_synchro_timeout = ...}', {synchro_timeout})
+
+        -- Only inspect messages emitted by this configuration change.
+        local offset = fio.stat(logfile).size
+        A1:eval(q_set_fencing_params, {pause, timeout})
+        local bytes = fio.stat(logfile).size - offset
+        local warning = B1:grep_log('W> .*needs fencing to actuate', bytes, {filename = logfile})
+        t.assert_equals(warning ~= nil, expected)
+
+        helpers.retrying({}, function()
+            local issues = helpers.list_cluster_issues(A1)
+            if not expected then
+                t.assert_equals(issues, {})
+                return
+            end
+            t.assert_equals(#issues, 1)
+            t.assert_equals(issues[1].topic, 'failover')
+            t.assert_equals(issues[1].level, 'warning')
+            t.assert_equals(issues[1].instance_uuid, uB1)
+            t.assert_equals(issues[1].replicaset_uuid, uB)
+            t.assert_str_contains(issues[1].message, 'needs fencing to actuate')
+        end)
+    end
+
+    check(2, 0.5, 1.5, true)
+    check(4, 1, 2, false)
+    check(1, 0.5, 1.5, true)
+    check(math.huge, 1, 2, false)
+end)

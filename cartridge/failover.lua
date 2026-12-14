@@ -907,6 +907,23 @@ local function validate_manual_election_mode_config(topology_cfg, failover_cfg)
             tostring(box.cfg.election_fencing_mode)
         )
     end
+
+    -- Fencing must freeze the synchro queue before the pending tail is rolled
+    -- back, otherwise the new leader's PROMOTE is rejected with ER_SPLIT_BRAIN
+    if failover_cfg.fencing_enabled
+    and box.cfg.replication_synchro_timeout < math.huge
+    and failover_cfg.fencing_timeout + failover_cfg.fencing_pause
+        >= box.cfg.replication_synchro_timeout then
+        log.warn(
+            'Stateful failover with election_mode="manual" needs fencing to actuate' ..
+                ' before the synchro queue is rolled back: fencing_timeout (%s)' ..
+                ' + fencing_pause (%s) should be less than' ..
+                ' replication_synchro_timeout (%s)',
+            failover_cfg.fencing_timeout,
+            failover_cfg.fencing_pause,
+            box.cfg.replication_synchro_timeout
+        )
+    end
 end
 
 --- Initialize the failover module.
