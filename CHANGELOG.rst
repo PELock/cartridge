@@ -30,6 +30,13 @@ Fixed
 - Fixed the ``replication_connect_quorum`` deprecation warning on
   Tarantool 2.11+ by explicitly setting ``bootstrap_strategy = 'legacy'``.
 
+- Demote manual election leaders on fencing or loss of leadership when
+  enough other replicas are enabled to form a synchronous quorum. This
+  freezes pending synchronous transactions so the old leader cannot roll
+  them back after demotion and cause ``ER_SPLIT_BRAIN`` on reconnection.
+- On failed migration to manual election mode, restore the local election
+  settings in effect immediately before the switch.
+
 -------------------------------------------------------------------------------
 [2.18.1] - 2026-09-16
 -------------------------------------------------------------------------------
