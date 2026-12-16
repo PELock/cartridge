@@ -62,9 +62,7 @@ local function setup_cluster(g, opts)
     S2 = g.cluster:server('storage-2')
     S3 = g.cluster:server('storage-3')
 
-    if g == g_stateboard then
-        R1.env.TARANTOOL_LOG = fio.pathjoin(R1.workdir, 'router.log')
-    end
+    R1.env.TARANTOOL_LOG = fio.pathjoin(R1.workdir, 'router.log')
     g.cluster:start()
     R1:eval([[
         local vars = require('cartridge.vars').new('cartridge.roles.coordinator')
@@ -372,6 +370,34 @@ function g_stateboard.test_rejected_candidate()
     R1:eval([[require('membership').set_payload('state', 'RolesConfigured')]])
     t.assert(ok, err)
 end
+
+add('test_no_electable_candidates', function(g)
+    local instances = {storage_1_uuid, storage_2_uuid, storage_3_uuid}
+    local function set_electable(electable)
+        local fn = electable and 'set_electable_servers' or 'set_unelectable_servers'
+        t.assert(R1:eval([[
+            local fn, instances = ...
+            assert(require('cartridge.lua-api.topology')[fn](instances))
+            return true
+        ]], {fn, instances}))
+    end
+
+    local ok, err = pcall(function()
+        set_electable(false)
+        helpers.retrying({}, function()
+            t.assert(R1:grep_log('reason=no_electable_instances'))
+            local session = g.client:get_session()
+            t.assert_equals(t.assert(session:get_coordinator()).uuid, router_1_uuid)
+            t.assert_equals(t.assert(session:get_leaders())[storage_uuid], nil)
+        end)
+    end)
+    set_electable(true)
+    t.assert(ok, err)
+
+    helpers.retrying({}, function()
+        t.assert_equals(t.assert(g.client:get_session():get_leaders())[storage_uuid], storage_1_uuid)
+    end)
+end)
 
 add('test_leader_restart', function(g)
     -----------------------------------------------------
